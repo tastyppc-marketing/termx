@@ -13,7 +13,21 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      # Pinned on purpose. The swarm-mcp-protocol `type_boundary` tests look for
+      # rlibs beside the test exe, and cargo newer than this puts them
+      # elsewhere: 1.100.1 failed there on 2026-12-13 ("missing rlib ... in
+      # target\debug\build\...\out"). 1.98.1 is the toolchain that built and
+      # shipped v0.3.0. Raise the pin only after those tests stop depending on
+      # the target directory layout.
+      - name: Rust toolchain (pinned)
+        shell: pwsh
+        run: |
+          rustup toolchain install 1.98.1 --profile minimal --no-self-update
+          if ($LASTEXITCODE) { exit 1 }
+          rustup default 1.98.1
+          if ($LASTEXITCODE) { exit 1 }
+          rustc --version
+          cargo --version
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: ui/package-lock.json }
       - name: Version from tag must match manifests
