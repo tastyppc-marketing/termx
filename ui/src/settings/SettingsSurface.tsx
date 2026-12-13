@@ -15,6 +15,7 @@ import type { FolderPicker } from "../native/dialog";
 import type { PluginSurface } from "../plugins/manifest";
 import type { PluginNative } from "../plugins/native";
 import type { PluginsStore } from "../plugins/registry";
+import { STATUS_BAR_ITEM_LABELS, withItemHidden } from "../statusbar/statusBarItems";
 import { deriveTokens } from "../theme/deriveTokens";
 import { THEME_IDS, THEMES } from "../theme/themes";
 import { PluginsPanel, type PluginHealth } from "./PluginsPanel";
@@ -22,10 +23,14 @@ import { Toggle } from "./Toggle";
 import { SETTINGS_SECTIONS, type SettingsSectionId } from "./sections";
 import type { SettingsStore } from "./SettingsStore";
 import {
+  BOTTOM_BAR_HIDE_DELAYS,
   MAX_GROUP_DEPTH_OPTIONS,
+  STATUS_BAR_ITEMS,
   TERMINAL_FONT_SIZE_MAX,
   TERMINAL_FONT_SIZE_MIN,
   type AgentPaneView,
+  type BottomBarHideDelay,
+  type BottomBarMode,
   type ChatDensity,
   type CloseBehavior,
   type MaxGroupDepthOption,
@@ -35,6 +40,7 @@ import {
   type SummaryContent,
   type SummaryDisplay,
   type SummaryEngine,
+  type TaskbarScope,
   type TermxSettings,
   type UpdatePolicy,
 } from "./settings";
@@ -113,6 +119,29 @@ const POLICY_OPTIONS: ReadonlyArray<LadderOption<NewTabPolicy>> = [
     label: "Ask every time — system dialog",
     hint: "Opens the Windows folder browser for each new terminal.",
   },
+];
+
+const BOTTOM_BAR_OPTIONS: ReadonlyArray<LadderOption<BottomBarMode>> = [
+  {
+    value: "always",
+    label: "Always show",
+    hint: "Always on screen. The taskbar row stays even when nothing is minimized.",
+  },
+  {
+    value: "auto",
+    label: "Auto-hide",
+    hint: "Slides away when you leave it alone and comes back over the bottom of the terminal, so the terminal never resizes.",
+  },
+  {
+    value: "hidden",
+    label: "Hidden",
+    hint: "Off screen until you turn it back on from View › Bottom bar. Minimized panes go back to the in-tab shelf.",
+  },
+];
+
+const TASKBAR_SCOPE_OPTIONS: ReadonlyArray<LadderOption<TaskbarScope>> = [
+  { value: "tab", label: "This tab's panes", hint: "Only panes minimized in the tab you are looking at." },
+  { value: "all", label: "Every tab", hint: "Minimized panes from every tab; a click switches to that tab." },
 ];
 
 const UPDATE_POLICY_OPTIONS: ReadonlyArray<LadderOption<UpdatePolicy>> = [
@@ -582,10 +611,116 @@ function SettingsControl({
         <Toggle
           name="statusBar"
           label="Show the status bar"
-          hint="The bottom strip with the focused pane's folder, profile and SSH host."
+          hint="The bottom strip with the focused pane's folder, profile and SSH host, under the taskbar."
           checked={settings.statusBar}
           onToggle={(checked) => onChange({ statusBar: checked })}
         />
+      );
+    case "bottomBar":
+      return (
+        <RadioLadder
+          name="bottomBar"
+          title="Bottom bar"
+          options={BOTTOM_BAR_OPTIONS}
+          value={settings.bottomBar}
+          onPick={(value) => onChange({ bottomBar: value })}
+        />
+      );
+    case "bottomBarHideDelay":
+      return (
+        <label className="settings-row">
+          <span className="settings-row__label">Hide after</span>
+          <select
+            value={settings.bottomBarHideDelay}
+            disabled={settings.bottomBar !== "auto"}
+            onChange={(event) => {
+              const picked = Number(event.currentTarget.value);
+              const delay = BOTTOM_BAR_HIDE_DELAYS.find((each) => each === picked);
+              if (delay !== undefined) onChange({ bottomBarHideDelay: delay });
+            }}
+          >
+            {BOTTOM_BAR_HIDE_DELAYS.map((delay: BottomBarHideDelay) => (
+              <option key={delay} value={delay}>
+                {delay === 1 ? "1 second" : `${delay} seconds`}
+              </option>
+            ))}
+          </select>
+        </label>
+      );
+    case "bottomBarRevealEdge":
+      return (
+        <Toggle
+          name="bottomBarRevealEdge"
+          label="Bring it back at the bottom edge"
+          hint="Auto-hide: moving the mouse to the bottom of the window shows the bar."
+          checked={settings.bottomBarRevealEdge}
+          disabled={settings.bottomBar !== "auto"}
+          onToggle={(checked) => onChange({ bottomBarRevealEdge: checked })}
+        />
+      );
+    case "bottomBarRevealScroll":
+      return (
+        <Toggle
+          name="bottomBarRevealScroll"
+          label="Bring it back when scrolling down near the bottom"
+          hint="Auto-hide: a scroll down over the bottom of the window shows the bar."
+          checked={settings.bottomBarRevealScroll}
+          disabled={settings.bottomBar !== "auto"}
+          onToggle={(checked) => onChange({ bottomBarRevealScroll: checked })}
+        />
+      );
+    case "bottomBarRevealOnMinimize":
+      return (
+        <Toggle
+          name="bottomBarRevealOnMinimize"
+          label="Show it for a moment when a pane is minimized"
+          hint="Auto-hide: so you can see where the pane went."
+          checked={settings.bottomBarRevealOnMinimize}
+          disabled={settings.bottomBar !== "auto"}
+          onToggle={(checked) => onChange({ bottomBarRevealOnMinimize: checked })}
+        />
+      );
+    case "taskbar":
+      return (
+        <Toggle
+          name="taskbar"
+          label="Show the taskbar"
+          hint="The row of minimized panes. Off, minimized panes go back to the in-tab shelf that appears only while something is minimized."
+          checked={settings.taskbar}
+          onToggle={(checked) => onChange({ taskbar: checked })}
+        />
+      );
+    case "taskbarScope":
+      return (
+        <RadioLadder
+          name="taskbarScope"
+          title="Taskbar shows"
+          options={TASKBAR_SCOPE_OPTIONS}
+          value={settings.taskbarScope}
+          onPick={(value) => onChange({ taskbarScope: value })}
+        />
+      );
+    case "statusBarHiddenItems":
+      return (
+        <div className="settings-subsection">
+          <div className="settings-subsection__title">Status bar items</div>
+          {STATUS_BAR_ITEMS.map((item) => (
+            <Toggle
+              key={item}
+              name={`statusBarItem-${item}`}
+              label={STATUS_BAR_ITEM_LABELS[item]}
+              checked={!settings.statusBarHiddenItems.includes(item)}
+              disabled={!settings.statusBar}
+              onToggle={(checked) =>
+                onChange({
+                  statusBarHiddenItems: withItemHidden(settings.statusBarHiddenItems, item, !checked),
+                })}
+            />
+          ))}
+          <p className="settings-section__note">
+            Right-click the bar for the same switches.
+          </p>
+        </div>
       );
     case "defaultProfile":
       return (

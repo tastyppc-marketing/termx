@@ -1,0 +1,163 @@
+/* Bottom bar: the taskbar row over the status bar (Direction B: squared,
+   hairline separation, colour only from tokens). */
+
+.bottom-bar {
+  display: flex;
+  flex: 0 0 auto;
+  min-width: 0;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+/* Auto-hide floats the bar over the bottom of the workspace instead of taking
+   rows from it, so terminals never reflow as it comes and goes. */
+.bottom-bar--auto {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 40;
+  box-shadow: 0 -1px 0 var(--divider);
+  transition: transform 130ms ease-out;
+}
+
+.bottom-bar--away {
+  transform: translateY(100%);
+}
+
+/* What is left of an auto-hidden bar: a thin cue along the bottom edge that
+   also catches the pointer over panes that would otherwise swallow it. */
+.bottom-bar__edge {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 39;
+  height: 4px;
+  background: linear-gradient(to top, var(--accent-25), transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bottom-bar--auto {
+    transition: none;
+  }
+}
+
+.taskbar {
+  display: flex;
+  min-width: 0;
+  min-height: 38px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  overflow-x: auto;
+  border-top: 1px solid var(--border);
+  background: var(--surface-1);
+  color: var(--text-sub);
+  font-size: 11px;
+}
+
+.taskbar__label {
+  flex: 0 0 auto;
+  padding-right: 2px;
+}
+
+.taskbar__empty {
+  color: var(--text-hint);
+  white-space: nowrap;
+}
+
+.taskbar__chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  max-width: min(360px, 80vw);
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text-main);
+  font: inherit;
+  cursor: pointer;
+}
+
+.taskbar__chip:hover {
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+
+.taskbar__chip:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.taskbar__tab {
+  color: var(--text-hint);
+  white-space: nowrap;
+}
+
+.taskbar__name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.taskbar__finished {
+  flex: 0 0 auto;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.taskbar__activity {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-sub);
+}
+
+.taskbar__activity[data-activity="active"] {
+  background: var(--ok);
+}
+
+.taskbar__activity[data-activity="unread"],
+.taskbar__activity[data-activity="attention"] {
+  background: var(--accent);
+}
+
+/* The bar's right-click menu reuses the shared context menu; these are the two
+   pieces it adds: checkable rows and separators. */
+.context-menu button[role="menuitemcheckbox"] {
+  display: flex;
+  width: 100%;
+  min-height: var(--row-list);
+  align-items: center;
+  gap: 4px;
+  padding: 0 9px 0 4px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius);
+  font: inherit;
+  text-align: left;
+}
+
+.context-menu button[role="menuitemcheckbox"]:hover,
+.context-menu button[role="menuitemcheckbox"]:focus-visible {
+  background: var(--surface-3);
+  outline: none;
+}
+
+.context-menu__check {
+  width: 14px;
+  color: var(--accent);
+  text-align: center;
+}
+
+.context-menu__separator {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--divider);
+}

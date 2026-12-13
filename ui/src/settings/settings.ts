@@ -66,6 +66,38 @@ export const UPDATE_POLICIES = ["auto", "ask"] as const;
 
 export type UpdatePolicy = (typeof UPDATE_POLICIES)[number];
 
+/**
+ * The bottom bar: the taskbar row (minimized panes) over the status bar.
+ * "auto" slides it away when it is left alone and brings it back from the
+ * bottom edge; "hidden" takes it off screen until the View menu restores it.
+ */
+export const BOTTOM_BAR_MODES = ["always", "auto", "hidden"] as const;
+
+export type BottomBarMode = (typeof BOTTOM_BAR_MODES)[number];
+
+/** Seconds an auto-hiding bar stays up once the pointer leaves it. */
+export const BOTTOM_BAR_HIDE_DELAYS = [1, 1.5, 2, 3, 5] as const;
+
+export type BottomBarHideDelay = (typeof BOTTOM_BAR_HIDE_DELAYS)[number];
+
+/** Whose minimized panes the taskbar lists: the active tab's, or every tab's. */
+export const TASKBAR_SCOPES = ["tab", "all"] as const;
+
+export type TaskbarScope = (typeof TASKBAR_SCOPES)[number];
+
+/** Status bar items that can be hidden one by one, in the order they render. */
+export const STATUS_BAR_ITEMS = [
+  "cwd",
+  "openFolder",
+  "model",
+  "ssh",
+  "profile",
+  "version",
+  "update",
+] as const;
+
+export type StatusBarItem = (typeof STATUS_BAR_ITEMS)[number];
+
 /** Longest workspace root honoured; anything longer parses as "not set". */
 export const WORKSPACE_ROOT_MAX = 1024;
 
@@ -137,6 +169,26 @@ export interface TermxSettings {
   readonly sideRail: boolean;
   /** Show the status bar along the bottom (cwd, profile, ssh host). */
   readonly statusBar: boolean;
+  /** Status bar items the user hid (right-click the bar), in render order. */
+  readonly statusBarHiddenItems: readonly StatusBarItem[];
+  /**
+   * Show the taskbar row of minimized panes above the status bar. Off falls
+   * back to the in-tab shelf that appears only while something is minimized,
+   * so a minimized pane always has somewhere to be restored from.
+   */
+  readonly taskbar: boolean;
+  /** Whose minimized panes the taskbar lists. */
+  readonly taskbarScope: TaskbarScope;
+  /** Always on screen, auto-hiding, or hidden. */
+  readonly bottomBar: BottomBarMode;
+  /** Auto-hide: seconds the bar stays up after the pointer leaves it. */
+  readonly bottomBarHideDelay: BottomBarHideDelay;
+  /** Auto-hide: the pointer reaching the window's bottom edge brings it back. */
+  readonly bottomBarRevealEdge: boolean;
+  /** Auto-hide: scrolling down near the bottom edge brings it back. */
+  readonly bottomBarRevealScroll: boolean;
+  /** Auto-hide: minimizing a pane shows the bar for a moment, so you see where it went. */
+  readonly bottomBarRevealOnMinimize: boolean;
 }
 
 export const TERMINAL_FONT_SIZE_MIN = 8;
@@ -170,6 +222,14 @@ export const DEFAULT_SETTINGS: TermxSettings = {
   terminalFontSize: 14,
   sideRail: true,
   statusBar: true,
+  statusBarHiddenItems: [],
+  taskbar: true,
+  taskbarScope: "tab",
+  bottomBar: "always",
+  bottomBarHideDelay: 2,
+  bottomBarRevealEdge: true,
+  bottomBarRevealScroll: true,
+  bottomBarRevealOnMinimize: true,
 };
 
 /** Any finite number is honoured, rounded and clamped to the legible range;
@@ -230,6 +290,26 @@ function isSshPasswordPolicy(value: unknown): value is SshPasswordPolicy {
 
 function isUpdatePolicy(value: unknown): value is UpdatePolicy {
   return (UPDATE_POLICIES as readonly unknown[]).includes(value);
+}
+
+function isBottomBarMode(value: unknown): value is BottomBarMode {
+  return (BOTTOM_BAR_MODES as readonly unknown[]).includes(value);
+}
+
+function isBottomBarHideDelay(value: unknown): value is BottomBarHideDelay {
+  return (BOTTOM_BAR_HIDE_DELAYS as readonly unknown[]).includes(value);
+}
+
+function isTaskbarScope(value: unknown): value is TaskbarScope {
+  return (TASKBAR_SCOPES as readonly unknown[]).includes(value);
+}
+
+/** Known items only, each once, in render order; anything else is dropped. */
+function parseStatusBarHiddenItems(value: unknown): readonly StatusBarItem[] {
+  if (!Array.isArray(value)) {
+    return DEFAULT_SETTINGS.statusBarHiddenItems;
+  }
+  return STATUS_BAR_ITEMS.filter((item) => value.includes(item));
 }
 
 function parseWorkspaceRoot(value: unknown): string | null {
@@ -343,6 +423,32 @@ export function parseSettings(text: string | null): TermxSettings {
       typeof record.statusBar === "boolean"
         ? record.statusBar
         : DEFAULT_SETTINGS.statusBar,
+    statusBarHiddenItems: parseStatusBarHiddenItems(record.statusBarHiddenItems),
+    taskbar:
+      typeof record.taskbar === "boolean"
+        ? record.taskbar
+        : DEFAULT_SETTINGS.taskbar,
+    taskbarScope: isTaskbarScope(record.taskbarScope)
+      ? record.taskbarScope
+      : DEFAULT_SETTINGS.taskbarScope,
+    bottomBar: isBottomBarMode(record.bottomBar)
+      ? record.bottomBar
+      : DEFAULT_SETTINGS.bottomBar,
+    bottomBarHideDelay: isBottomBarHideDelay(record.bottomBarHideDelay)
+      ? record.bottomBarHideDelay
+      : DEFAULT_SETTINGS.bottomBarHideDelay,
+    bottomBarRevealEdge:
+      typeof record.bottomBarRevealEdge === "boolean"
+        ? record.bottomBarRevealEdge
+        : DEFAULT_SETTINGS.bottomBarRevealEdge,
+    bottomBarRevealScroll:
+      typeof record.bottomBarRevealScroll === "boolean"
+        ? record.bottomBarRevealScroll
+        : DEFAULT_SETTINGS.bottomBarRevealScroll,
+    bottomBarRevealOnMinimize:
+      typeof record.bottomBarRevealOnMinimize === "boolean"
+        ? record.bottomBarRevealOnMinimize
+        : DEFAULT_SETTINGS.bottomBarRevealOnMinimize,
   };
 }
 

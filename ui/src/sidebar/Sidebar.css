@@ -1058,3 +1058,135 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Rail search. The box is pinned above the scrolling list, so it stays put
+   however long the rail grows. The input is the one rounded thing in it
+   (Direction B: radius survives on controls only). */
+.rail-search {
+  display: flex;
+  flex: 0 0 auto;
+  min-height: var(--row-list);
+  align-items: center;
+  gap: 6px;
+  margin: 8px 8px 0;
+  padding: 0 4px 0 8px;
+  color: var(--sidebar-muted);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  transition: border-color 100ms ease;
+}
+
+.rail-search:focus-within {
+  border-color: var(--sidebar-accent);
+}
+
+.rail-search__icon {
+  flex: 0 0 auto;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.rail-search__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 0;
+  color: var(--sidebar-text);
+  background: transparent;
+  border: 0;
+  outline: none;
+  font: inherit;
+}
+
+.rail-search__input::placeholder {
+  color: var(--text-hint);
+}
+
+/* The shortcut, printed where it is used — hidden once there is a query, when
+   the clear button takes its place. */
+.rail-search__hint {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  color: var(--text-hint);
+  font: 10px "Cascadia Mono", Consolas, monospace;
+  white-space: nowrap;
+}
+
+.rail-search__clear {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  place-items: center;
+  padding: 0;
+  color: var(--sidebar-muted);
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.rail-search__clear:hover {
+  color: var(--sidebar-text);
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+
+/* A row shown only as the home of a matching pane: quieter, so the eye goes
+   to the pane line under it. */
+.sidebar-tab--search-context {
+  color: var(--sidebar-muted);
+}
+
+/* The hit ↑/↓ have walked to. An outline, not a fill: the active and selected
+   fills keep meaning what they always mean, and the stripe stays untouched. */
+.sidebar-tab--search-cursor,
+.sidebar-search-pane--cursor {
+  outline: 1px solid var(--sidebar-accent);
+  outline-offset: -1px;
+}
+
+/* One matching pane of a split, under the tab that holds it. The faint stripe
+   in the tab's colour says which row it belongs to. */
+.sidebar-search-pane {
+  display: flex;
+  width: 100%;
+  min-height: 24px;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px 2px 20px;
+  overflow: hidden;
+  color: var(--sidebar-text);
+  background: transparent;
+  border: 0;
+  border-left: 3px solid color-mix(in srgb, var(--tab-color) 45%, transparent);
+  border-radius: 0;
+  cursor: default;
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  transition: background-color 100ms ease;
+}
+
+.sidebar-search-pane:hover {
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+}
+
+.sidebar-search-pane__mark {
+  flex: 0 0 auto;
+  color: var(--text-hint);
+}
+
+.sidebar-search-pane__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-search-status {
+  margin: 0;
+  padding: 4px 6px;
+  color: var(--text-hint);
+  font-size: 11px;
+}

@@ -38,8 +38,10 @@ function workspaceDeps(
     hasLivePane: true,
     canClosePane: true,
     canSaveSession: true,
+    canFindTerminal: true,
     newTab: vi.fn(),
     openFolderAsTab: vi.fn(),
+    findTerminal: vi.fn(),
     splitPane: vi.fn(),
     closePane: vi.fn(),
     newWindow: vi.fn(),
@@ -54,6 +56,9 @@ function viewDeps(overrides: Partial<ViewMenuDeps> = {}): ViewMenuDeps {
     sideRail: true,
     conversationsRail: true,
     statusBar: true,
+    bottomBar: true,
+    bottomBarAutoHide: false,
+    taskbar: true,
     toggle: vi.fn(),
     ...overrides,
   };
@@ -65,6 +70,7 @@ describe("workspaceMenu", () => {
     expect(rows.map((row) => (row.kind === "item" ? row.id : "—"))).toEqual([
       "new-tab",
       "open-folder",
+      "find-terminal",
       "split-right",
       "split-down",
       "close-pane",
@@ -77,6 +83,7 @@ describe("workspaceMenu", () => {
     expect(items(rows).map((row) => row.label)).toEqual([
       "New tab",
       "Open folder as tab…",
+      "Find terminal",
       "Split right",
       "Split down",
       "Close pane",
@@ -88,7 +95,7 @@ describe("workspaceMenu", () => {
 
   it("prints ONLY bindings TermX already listens for", () => {
     // The menu teaches the keyboard, so a printed shortcut is a promise. Every
-    // string in the column must be one of the five bindings that exist; a row
+    // string in the column must be one of the bindings that exist; a row
     // with no binding prints nothing rather than inventing one.
     const known = new Set<string>(Object.values(EXISTING_SHORTCUTS));
     const printed = items(workspaceMenu(workspaceDeps()))
@@ -99,6 +106,8 @@ describe("workspaceMenu", () => {
     }
     expect(byId(workspaceMenu(workspaceDeps()), "open-folder").shortcut)
       .toBe("Ctrl+Shift+O");
+    expect(byId(workspaceMenu(workspaceDeps()), "find-terminal").shortcut)
+      .toBe("Ctrl+Shift+F");
     expect(byId(workspaceMenu(workspaceDeps()), "split-right").shortcut)
       .toBe("Ctrl+Shift+D");
     expect(byId(workspaceMenu(workspaceDeps()), "split-down").shortcut)
@@ -119,6 +128,7 @@ describe("workspaceMenu", () => {
     const rows = workspaceMenu(deps);
     byId(rows, "new-tab").onSelect();
     byId(rows, "open-folder").onSelect();
+    byId(rows, "find-terminal").onSelect();
     byId(rows, "split-right").onSelect();
     byId(rows, "split-down").onSelect();
     byId(rows, "close-pane").onSelect();
@@ -128,6 +138,7 @@ describe("workspaceMenu", () => {
 
     expect(deps.newTab).toHaveBeenCalledTimes(1);
     expect(deps.openFolderAsTab).toHaveBeenCalledTimes(1);
+    expect(deps.findTerminal).toHaveBeenCalledTimes(1);
     expect(deps.splitPane).toHaveBeenNthCalledWith(1, "row");
     expect(deps.splitPane).toHaveBeenNthCalledWith(2, "col");
     expect(deps.closePane).toHaveBeenCalledTimes(1);
@@ -170,6 +181,14 @@ describe("workspaceMenu", () => {
     expect(byId(noSave, "new-window").disabled).toBe(false);
     expect(byId(noSave, "rename-window").disabled).toBe(false);
   });
+
+  it("greys Find terminal while the side rail is hidden", () => {
+    // The search box lives in the rail; with the rail off, Ctrl+Shift+F has
+    // nothing to focus, and the row must not promise otherwise.
+    const hidden = workspaceMenu(workspaceDeps({ canFindTerminal: false }));
+    expect(byId(hidden, "find-terminal").disabled).toBe(true);
+    expect(byId(workspaceMenu(workspaceDeps()), "find-terminal").disabled).toBe(false);
+  });
 });
 
 describe("aboutRow", () => {
@@ -185,11 +204,14 @@ describe("aboutRow", () => {
 });
 
 describe("viewMenu", () => {
-  it("lists the three chrome toggles and prints each one's state", () => {
-    const rows = viewMenu(viewDeps({ conversationsRail: false }));
+  it("lists the chrome toggles and prints each one's state", () => {
+    const rows = viewMenu(viewDeps({ conversationsRail: false, taskbar: false }));
     expect(items(rows).map((row) => [row.id, row.label, row.state])).toEqual([
       ["side-rail", "Side rail", true],
       ["conversations-rail", "Conversations rail", false],
+      ["bottom-bar", "Bottom bar", true],
+      ["bottom-bar-auto-hide", "Auto-hide bottom bar", false],
+      ["taskbar", "Taskbar", false],
       ["status-bar", "Status bar", true],
     ]);
   });
@@ -203,6 +225,17 @@ describe("viewMenu", () => {
     expect(deps.toggle).toHaveBeenNthCalledWith(1, "sideRail", false);
     expect(deps.toggle).toHaveBeenNthCalledWith(2, "conversationsRail", true);
     expect(deps.toggle).toHaveBeenNthCalledWith(3, "statusBar", false);
+  });
+
+  it("brings back a bottom bar its own right-click menu hid", () => {
+    const deps = viewDeps({ bottomBar: false, bottomBarAutoHide: false, taskbar: true });
+    const rows = viewMenu(deps);
+    byId(rows, "bottom-bar").onSelect();
+    byId(rows, "bottom-bar-auto-hide").onSelect();
+    byId(rows, "taskbar").onSelect();
+    expect(deps.toggle).toHaveBeenNthCalledWith(1, "bottomBar", true);
+    expect(deps.toggle).toHaveBeenNthCalledWith(2, "bottomBarAutoHide", true);
+    expect(deps.toggle).toHaveBeenNthCalledWith(3, "taskbar", false);
   });
 
   it(

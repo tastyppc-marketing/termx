@@ -17,7 +17,7 @@ import type {
 } from "../terminal/TerminalPane";
 import { TerminalPane } from "../terminal/TerminalPane";
 import { canSplitPane } from "../workspace/layoutOperations";
-import type { PaneActivityModel } from "../workspace/paneActivity";
+import { paneActivityLabel, type PaneActivityModel } from "../workspace/paneActivity";
 import type { PaneSessionState } from "../workspace/WorkspaceController";
 import { DeadPane } from "./DeadPane";
 import { dividerFraction, sizesFromFraction } from "./splitMath";
@@ -130,7 +130,30 @@ export interface SplitLayoutProps {
   fontSize?: number;
   /** Ctrl+wheel zoom from any pane: +1 in, -1 out (App clamps and persists). */
   onFontSizeWheel?: (delta: 1 | -1) => void;
+  /**
+   * Panes to start minimized: the ones the last run left minimized. Read once,
+   * at mount. Ids from other tabs are ignored, so a caller can hand every tab
+   * the same window-wide list.
+   */
+  initialMinimized?: readonly number[];
+  /**
+   * This tab's minimized panes in layout order, on every change. Not called on
+   * unmount: a closing window must not read as "nothing is minimized".
+   */
+  onMinimizedChange?: (sessionIds: readonly number[]) => void;
+  /**
+   * Draw the in-tab "Minimized" shelf. Off when the window's bottom bar lists
+   * the minimized panes instead; defaults to on.
+   */
+  minimizedShelf?: boolean;
 }
+
+/// A pane restored minimized from the last run was never measured in this
+/// one. It waits at the full split's size, hidden, until it is restored.
+const FROZEN_UNMEASURED: CSSProperties = {
+  left: 0, top: 0, width: "100%", height: "100%",
+  visibility: "hidden", pointerEvents: "none",
+};
 
 interface DividerDrag {
   pointerId: number;
@@ -179,6 +202,9 @@ export function SplitLayout({
   pluginManifestFor,
   fontSize,
   onFontSizeWheel,
+  initialMinimized,
+  onMinimizedChange,
+  minimizedShelf = true,
 }: SplitLayoutProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [drag, setDrag] = useState<DividerDrag | null>(null);
@@ -193,8 +219,9 @@ export function SplitLayout({
   // Freeze each minimized pane at its last measured size. Its terminal or
   // iframe stays mounted and attached even as siblings and the shelf resize.
   const [minimizedPanes, setMinimizedPanes] = useState<ReadonlyMap<number, CSSProperties>>(
-    () => new Map(),
+    () => new Map((initialMinimized ?? []).map((id) => [id, FROZEN_UNMEASURED])),
   );
+  const lastFocusedRef = useRef<number | null>(null);
   const pendingFocusRef = useRef<number | null>(null);
   const dialogOpenerRef = useRef<HTMLElement | null>(null);
   const dialogCancelRef = useRef<HTMLButtonElement | null>(null);
@@ -485,14 +512,31 @@ export function SplitLayout({
   }, [minimizedIds]);
 
   useEffect(() => {
-    if (minimizedPanes.has(focusedSessionId)) {
-      cancelActiveDrag();
-      pendingFocusRef.current = focusedSessionId;
-      revealPane(focusedSessionId);
+    const previous = lastFocusedRef.current;
+    lastFocusedRef.current = focusedSessionId;
+    if (!minimizedPanes.has(focusedSessionId) || previous === focusedSessionId) return;
+    if (previous === null) {
+      // The first focus of a layout that came back with this pane minimized:
+      // the pane was put away last run, so move the focus off it instead.
+      const survivor = paneSessionIds.find((id) => !minimizedIds.has(id));
+      if (survivor !== undefined && survivor !== focusedSessionId) {
+        onFocusPane(survivor);
+        return;
+      }
     }
+    cancelActiveDrag();
+    pendingFocusRef.current = focusedSessionId;
+    revealPane(focusedSessionId);
     // Only a changed focus request reveals a minimized pane. Activity and
     // unrelated parent renders must never acknowledge or restore one.
   }, [focusedSessionId]);
+
+  const minimizedKey = paneSessionIds.filter((id) => minimizedIds.has(id)).join(",");
+  const onMinimizedChangeRef = useRef(onMinimizedChange);
+  onMinimizedChangeRef.current = onMinimizedChange;
+  useEffect(() => {
+    onMinimizedChangeRef.current?.(minimizedKey === "" ? [] : minimizedKey.split(",").map(Number));
+  }, [minimizedKey]);
 
   useEffect(() => {
     if (paneSessionIds.includes(focusedSessionId)) return;
@@ -838,7 +882,7 @@ export function SplitLayout({
           >Restore split view</button>
         </div>
       ) : null}
-      {minimizedIds.size > 0 ? (
+      {minimizedShelf && minimizedIds.size > 0 ? (
         <div className="split-minimized-shelf" role="toolbar" aria-label="Minimized panes">
           <span className="split-minimized-shelf__label">Minimized</span>
           {paneSessionIds.filter((id) => minimizedIds.has(id)).map((sessionId) => {
@@ -921,20 +965,6 @@ export function SplitLayout({
   );
 }
 
-function paneActivityLabel(state: PaneActivityModel | undefined): string {
-  if (state?.activity === "attention") {
-    const at = state.attentionSince;
-    if (at !== null && Number.isFinite(at)) {
-      const when = new Date(at);
-      const clock = `${String(when.getHours()).padStart(2, "0")}:${String(when.getMinutes()).padStart(2, "0")}`;
-      return `Finished at ${clock} — needs a look`;
-    }
-    return "Finished — needs a look";
-  }
-  if (state?.activity === "unread") return "Unread output";
-  if (state?.activity === "active") return "Terminal active";
-  return "No recent output";
-}
 
 function boxStyle(box: FractionBox): CSSProperties {
   return {

@@ -9,10 +9,11 @@ import { SETTINGS_SECTIONS } from "../sections";
 import { DEFAULT_SETTINGS, type TermxSettings } from "../settings";
 
 describe("SETTINGS_SECTIONS", () => {
-  it("lists the nine sections in spec order with their labels", () => {
+  it("lists the ten sections in spec order with their labels", () => {
     expect(SETTINGS_SECTIONS.map((section) => [section.id, section.label])).toEqual([
       ["general", "General"],
       ["appearance", "Appearance"],
+      ["bottomBar", "Bottom bar"],
       ["terminal", "Terminal"],
       ["groups", "Groups & Tabs"],
       ["conversations", "Conversations"],
@@ -50,7 +51,18 @@ describe("SETTINGS_SECTIONS", () => {
       "onWindowClose",
       "sleepHiddenTerminals",
     ]);
-    expect(byId.appearance).toEqual(["theme", "sideRail", "statusBar"]);
+    expect(byId.appearance).toEqual(["theme", "sideRail"]);
+    expect(byId.bottomBar).toEqual([
+      "bottomBar",
+      "bottomBarHideDelay",
+      "bottomBarRevealEdge",
+      "bottomBarRevealScroll",
+      "bottomBarRevealOnMinimize",
+      "taskbar",
+      "taskbarScope",
+      "statusBar",
+      "statusBarHiddenItems",
+    ]);
     expect(byId.terminal).toEqual([
       "defaultProfile",
       "terminalFontSize",

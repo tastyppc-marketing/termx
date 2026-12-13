@@ -134,6 +134,8 @@ export function ContextMenu({ label, point, onClose, children }: ContextMenuProp
 }
 
 function enabledItems(menu: HTMLElement): HTMLButtonElement[] {
-  return Array.from(menu.querySelectorAll<HTMLButtonElement>("button[role='menuitem']"))
+  return Array.from(menu.querySelectorAll<HTMLButtonElement>(
+    "button[role='menuitem'], button[role='menuitemcheckbox']",
+  ))
     .filter((item) => !item.disabled && item.getAttribute("aria-disabled") !== "true");
 }

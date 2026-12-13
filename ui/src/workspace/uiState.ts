@@ -118,6 +118,12 @@ export interface UiStateV1 {
    * dropped rather than stored.
    */
   readonly updates?: UpdatesState;
+  /**
+   * Host session ids of the panes left minimized, so they come back minimized
+   * after a restart (sessions outlive the window, and so do their ids). Absent
+   * means none; ids whose pane is gone are simply never matched.
+   */
+  readonly minimizedPanes?: readonly number[];
 }
 
 export interface UpdatesState {
@@ -616,6 +622,39 @@ function sameChatPaneLink(
   );
 }
 
+function parseMinimizedPanes(value: unknown): readonly number[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const ids = normalizeSessionIds(
+    value.filter((entry): entry is number => Number.isSafeInteger(entry) && entry >= 0),
+  );
+  return ids.length > 0 ? ids : undefined;
+}
+
+function normalizeSessionIds(ids: readonly number[]): number[] {
+  return [...new Set(ids)].sort((left, right) => left - right);
+}
+
+/**
+ * Remember which panes are minimized. Order-insensitive and same-ref when the
+ * set is unchanged, so re-reporting it never schedules a write; an empty set
+ * drops the field.
+ */
+export function setMinimizedPanes(state: UiStateV1, ids: readonly number[]): UiStateV1 {
+  const next = normalizeSessionIds(ids);
+  const current = state.minimizedPanes ?? [];
+  if (next.length === current.length && next.every((id, index) => id === current[index])) {
+    return state;
+  }
+  if (next.length === 0) {
+    const copy: { -readonly [K in keyof UiStateV1]: UiStateV1[K] } = { ...state };
+    delete copy.minimizedPanes;
+    return copy;
+  }
+  return { ...state, minimizedPanes: next };
+}
+
 /** Parse ui-state text (null = missing file). Never throws. */
 export function parseUiState(text: string | null): UiStateV1 {
   if (text === null) {
@@ -648,6 +687,7 @@ export function parseUiState(text: string | null): UiStateV1 {
   const slashCommands = parseSlashCommands(record.slashCommands);
   const hostsCollapsed = parseHostsCollapsed(record.hostsCollapsed);
   const updates = parseUpdates(record.updates);
+  const minimizedPanes = parseMinimizedPanes(record.minimizedPanes);
   return {
     scopePaths: {
       seeds: parsePathRecord(scopePathsRaw.seeds),
@@ -662,6 +702,7 @@ export function parseUiState(text: string | null): UiStateV1 {
     ...(slashCommands ? { slashCommands } : {}),
     ...(hostsCollapsed ? { hostsCollapsed } : {}),
     ...(updates ? { updates } : {}),
+    ...(minimizedPanes ? { minimizedPanes } : {}),
   };
 }
 

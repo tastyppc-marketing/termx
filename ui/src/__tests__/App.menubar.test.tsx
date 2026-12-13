@@ -393,7 +393,8 @@ describe("App — the View menu drives the chrome it names", () => {
     await click(container.querySelector(".menubar__item[data-menu-id='view']"));
     expect(
       [...container.querySelectorAll(".menubar__key")].map((key) => key.textContent),
-    ).toEqual(["on", "on", "on"]);
+      // Side rail, conversations rail, bottom bar, auto-hide, taskbar, status bar.
+    ).toEqual(["on", "on", "on", "off", "on", "on"]);
 
     await click(rowOf("side-rail"));
     expect(settings.getSnapshot().sideRail).toBe(false);
@@ -405,7 +406,7 @@ describe("App — the View menu drives the chrome it names", () => {
     await click(container.querySelector(".menubar__item[data-menu-id='view']"));
     expect(
       [...container.querySelectorAll(".menubar__key")].map((key) => key.textContent),
-    ).toEqual(["off", "off", "off"]);
+    ).toEqual(["off", "off", "on", "off", "on", "off"]);
   });
 
   it("hides the side rail and the status bar when their toggles are off", async () => {

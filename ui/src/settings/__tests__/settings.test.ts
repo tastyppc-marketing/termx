@@ -40,6 +40,14 @@ const ALTERNATE_SETTINGS: TermxSettings = {
   terminalFontSize: 18,
   sideRail: false,
   statusBar: false,
+  statusBarHiddenItems: ["openFolder", "version"],
+  taskbar: false,
+  taskbarScope: "all",
+  bottomBar: "auto",
+  bottomBarHideDelay: 3,
+  bottomBarRevealEdge: false,
+  bottomBarRevealScroll: false,
+  bottomBarRevealOnMinimize: false,
 };
 
 describe("parseSettings", () => {
@@ -82,6 +90,14 @@ describe("parseSettings", () => {
       terminalFontSize: 18,
       sideRail: false,
       statusBar: false,
+      statusBarHiddenItems: ["cwd", "update"],
+      taskbar: false,
+      taskbarScope: "all",
+      bottomBar: "hidden",
+      bottomBarHideDelay: 1.5,
+      bottomBarRevealEdge: false,
+      bottomBarRevealScroll: true,
+      bottomBarRevealOnMinimize: false,
     } as const;
     expect(parseSettings(serializeSettings(settings))).toEqual(settings);
   });
@@ -114,6 +130,14 @@ describe("parseSettings", () => {
         terminalFontSize: "big",
         sideRail: "yes",
         statusBar: 0,
+        statusBarHiddenItems: "cwd",
+        taskbar: "on",
+        taskbarScope: "window",
+        bottomBar: "sometimes",
+        bottomBarHideDelay: 4,
+        bottomBarRevealEdge: 1,
+        bottomBarRevealScroll: "yes",
+        bottomBarRevealOnMinimize: null,
       }),
     );
     expect(parsed).toEqual({
@@ -144,7 +168,32 @@ describe("parseSettings", () => {
       terminalFontSize: DEFAULT_SETTINGS.terminalFontSize,
       sideRail: DEFAULT_SETTINGS.sideRail,
       statusBar: DEFAULT_SETTINGS.statusBar,
+      statusBarHiddenItems: DEFAULT_SETTINGS.statusBarHiddenItems,
+      taskbar: DEFAULT_SETTINGS.taskbar,
+      taskbarScope: DEFAULT_SETTINGS.taskbarScope,
+      bottomBar: DEFAULT_SETTINGS.bottomBar,
+      bottomBarHideDelay: DEFAULT_SETTINGS.bottomBarHideDelay,
+      bottomBarRevealEdge: DEFAULT_SETTINGS.bottomBarRevealEdge,
+      bottomBarRevealScroll: DEFAULT_SETTINGS.bottomBarRevealScroll,
+      bottomBarRevealOnMinimize: DEFAULT_SETTINGS.bottomBarRevealOnMinimize,
     });
+  });
+
+  it("bottom bar: on screen with every item showing unless the file says otherwise", () => {
+    expect(parseSettings(null)).toMatchObject({
+      bottomBar: "always",
+      bottomBarHideDelay: 2,
+      taskbar: true,
+      taskbarScope: "tab",
+      statusBarHiddenItems: [],
+    });
+  });
+
+  it("statusBarHiddenItems: keeps known items once each, in render order", () => {
+    const parsed = parseSettings(
+      JSON.stringify({ statusBarHiddenItems: ["update", "cwd", "clock", "cwd", 7] }),
+    );
+    expect(parsed.statusBarHiddenItems).toEqual(["cwd", "update"]);
   });
 
   it("terminalFontSize: defaults to 14, rounds, and clamps to 8-32", () => {

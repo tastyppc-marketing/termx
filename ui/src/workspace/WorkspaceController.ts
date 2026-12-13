@@ -3209,16 +3209,7 @@ export class WorkspaceController {
       this.store.setActiveTab(placement.tabId, placement.windowId)
     );
     if (placement.windowId === this.windowId) {
-      this.focusRequestSeq += 1;
-      this.pluginFocusRequest = {
-        tabId: placement.tabId,
-        sessionId: placement.sessionId,
-        seq: this.focusRequestSeq,
-      };
-      // The snapshot cache keys on the layout, and the case this whole request
-      // exists for is precisely the one where the layout did NOT change. The
-      // revision bump is what lets the new seq out.
-      this.pluginRevision += 1;
+      this.requestPaneFocus(placement.tabId, placement.sessionId);
     } else {
       try {
         // Fire and forget: the window coming forward is the answer, and its
@@ -3232,6 +3223,45 @@ export class WorkspaceController {
     }
     this.publish();
   }
+
+  /**
+   * Ask App to put the keyboard in a pane THIS window draws. `seq` rises on
+   * every request, because the same pane is very often the answer twice
+   * running and an unchanged value would read as one already served.
+   */
+  private requestPaneFocus(tabId: string, sessionId: number): void {
+    this.focusRequestSeq += 1;
+    this.pluginFocusRequest = { tabId, sessionId, seq: this.focusRequestSeq };
+    // The snapshot cache keys on the layout, and the case this whole request
+    // exists for is precisely the one where the layout did NOT change. The
+    // revision bump is what lets the new seq out.
+    this.pluginRevision += 1;
+  }
+
+  /**
+   * The rail search's jump: make `tabId` active and put the keyboard in one
+   * pane of it. Activating alone would land wherever the tab last had focus,
+   * which is the wrong pane when the hit was the second pane of a split.
+   *
+   * No `sessionId` (or one the tab no longer holds) means "the tab itself":
+   * the pane it last had focus in, else its first. A tab that has gone, or
+   * that lives in another window, is ignored — this window's rail only lists
+   * its own tabs, and its App cannot focus a pane it does not draw.
+   */
+  focusPane = (tabId: string, sessionId?: number): void => {
+    const layout = this.store.getState();
+    const tab = layout.tabs[tabId];
+    if (!tab || !flattenTabIds(layout, this.windowId).includes(tabId)) {
+      return;
+    }
+    const target = sessionId !== undefined && sessionIdsInTab(tab).includes(sessionId)
+      ? sessionId
+      : this.focusedPane({ tabId, sessionId: firstSessionId(tab.split) })?.sessionId
+        ?? firstSessionId(tab.split);
+    this.mutate("active_tab", () => this.store.setActiveTab(tabId, this.windowId));
+    this.requestPaneFocus(tabId, target);
+    this.publish();
+  };
 
   /// Open a plugin panel as its own tab (plugin spec §4): allocate a reserved
   /// pane id, bind it, create an ORDINARY one-pane tab around it, and kick the

@@ -9,6 +9,7 @@ import type { TermxSettings } from "./settings";
 export type SettingsSectionId =
   | "general"
   | "appearance"
+  | "bottomBar"
   | "terminal"
   | "groups"
   | "conversations"
@@ -40,9 +41,26 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   {
     id: "appearance",
     label: "Appearance",
-    // The two chrome toggles the View menu drives live here, next to the
-    // theme: what the window LOOKS like, in one place, however it is reached.
-    fields: ["theme", "sideRail", "statusBar"],
+    // The rail toggle the View menu drives lives here, next to the theme:
+    // what the window LOOKS like, in one place, however it is reached.
+    fields: ["theme", "sideRail"],
+  },
+  {
+    id: "bottomBar",
+    label: "Bottom bar",
+    // The taskbar row and the status bar under it are one bar to the user:
+    // its right-click menu and the View menu drive these same fields.
+    fields: [
+      "bottomBar",
+      "bottomBarHideDelay",
+      "bottomBarRevealEdge",
+      "bottomBarRevealScroll",
+      "bottomBarRevealOnMinimize",
+      "taskbar",
+      "taskbarScope",
+      "statusBar",
+      "statusBarHiddenItems",
+    ],
   },
   {
     id: "terminal",

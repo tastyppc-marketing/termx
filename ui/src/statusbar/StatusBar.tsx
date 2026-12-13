@@ -12,6 +12,7 @@
  */
 
 import { useRef } from "react";
+import type { StatusBarItem } from "../settings/settings";
 import type { UpdateState } from "../updates/types";
 import "./StatusBar.css";
 
@@ -36,22 +37,28 @@ export interface StatusBarProps {
   update?: UpdateState;
   onCheckUpdates?: () => void;
   onOpenUpdate?: () => void;
+  /**
+   * Items the user hid from the bar's right-click menu. A hidden path leaves
+   * its space empty so the items on the right stay where they were.
+   */
+  hiddenItems?: readonly StatusBarItem[];
 }
 
 export function StatusBar({ cwd, profile, sshHost, onOpenCwd, model, appVersion,
   onChangeDirectory, directoryDisabledReason, changingDirectory,
-  update, onCheckUpdates, onOpenUpdate }: StatusBarProps) {
+  update, onCheckUpdates, onOpenUpdate, hiddenItems = [] }: StatusBarProps) {
   const pathRef = useRef<HTMLButtonElement | null>(null);
+  const shows = (item: StatusBarItem) => !hiddenItems.includes(item);
 
   const chips = (
     <span className="status-bar__chips">
-      {sshHost ? (
-        <span className="status-bar__chip" data-testid="status-bar-ssh">
+      {sshHost && shows("ssh") ? (
+        <span className="status-bar__chip" data-testid="status-bar-ssh" data-status-item="ssh">
           ssh · {sshHost}
         </span>
       ) : null}
-      {profile ? (
-        <span className="status-bar__chip" data-testid="status-bar-profile">
+      {profile && shows("profile") ? (
+        <span className="status-bar__chip" data-testid="status-bar-profile" data-status-item="profile">
           {profile}
         </span>
       ) : null}
@@ -78,11 +85,12 @@ export function StatusBar({ cwd, profile, sshHost, onOpenCwd, model, appVersion,
     : "Check GitHub for a TermX update";
   return (
     <footer className="status-bar" data-testid="status-bar">
-      {cwd !== null && onOpenCwd ? <button
+      {!shows("cwd") ? <span className="status-bar__cwd" aria-hidden="true" /> : cwd !== null && onOpenCwd ? <button
         ref={pathRef}
         type="button"
         className="status-bar__cwd status-bar__cwd--action"
         data-testid="status-bar-open-cwd"
+        data-status-item="cwd"
         title={cwd}
         onClick={() => {
           if (!selectingPath(pathRef.current)) {
@@ -91,21 +99,21 @@ export function StatusBar({ cwd, profile, sshHost, onOpenCwd, model, appVersion,
         }}
       >
         {cwd}
-      </button> : <span className="status-bar__cwd" title={cwd ?? undefined}>{cwd ?? "—"}</span>}
-      {onChangeDirectory ? <button type="button" className="status-bar__action"
-        data-testid="status-bar-change-directory"
+      </button> : <span className="status-bar__cwd" data-status-item="cwd" title={cwd ?? undefined}>{cwd ?? "—"}</span>}
+      {onChangeDirectory && shows("openFolder") ? <button type="button" className="status-bar__action"
+        data-testid="status-bar-change-directory" data-status-item="openFolder"
         title={directoryDisabledReason ?? "Choose a folder for this terminal"}
         disabled={Boolean(directoryDisabledReason) || changingDirectory}
         onClick={onChangeDirectory}>{changingDirectory ? "Opening…" : "Open folder…"}</button> : null}
-      {model ? <span className="status-bar__model" data-testid="status-bar-model"
+      {model && shows("model") ? <span className="status-bar__model" data-testid="status-bar-model" data-status-item="model"
         title={`${model.provider} · ${model.model ?? "Model unavailable"}`}>
         {model.provider} · {model.model ?? "Model unavailable"}
       </span> : null}
       {chips}
-      {appVersion ? <span className="status-bar__version" data-testid="status-bar-version">TermX {appVersion}</span> : null}
-      {onCheckUpdates || onOpenUpdate ? <button type="button"
+      {appVersion && shows("version") ? <span className="status-bar__version" data-testid="status-bar-version" data-status-item="version">TermX {appVersion}</span> : null}
+      {(onCheckUpdates || onOpenUpdate) && shows("update") ? <button type="button"
         className={`status-bar__action${available || ready ? " status-bar__action--update" : ""}`}
-        data-testid="status-bar-update" disabled={busy}
+        data-testid="status-bar-update" data-status-item="update" disabled={busy}
         title={updateTitle}
         onClick={available || ready ? onOpenUpdate : onCheckUpdates}>{updateLabel}</button> : null}
     </footer>

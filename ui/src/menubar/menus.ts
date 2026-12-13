@@ -13,7 +13,7 @@
  * never a second implementation of them.
  */
 
-/** The five bindings that exist today. The menu may print no others. */
+/** The bindings that exist today. The menu may print no others. */
 export const EXISTING_SHORTCUTS = {
   /** SplitLayout's window-capture handler. */
   splitRight: "Ctrl+Shift+D",
@@ -21,6 +21,8 @@ export const EXISTING_SHORTCUTS = {
   closePane: "Ctrl+Shift+W",
   /** App's folder-search handler. */
   openFolderAsTab: "Ctrl+Shift+O",
+  /** The Sidebar's own window-capture handler (rail search). */
+  findTerminal: "Ctrl+Shift+F",
   /** The window-name header's own F2, the same key the rail renames with. */
   renameWindow: "F2",
 } as const;
@@ -67,8 +69,11 @@ export interface WorkspaceMenuDeps {
   readonly canClosePane: boolean;
   /** A saved-sessions store and a pane to save are both present. */
   readonly canSaveSession: boolean;
+  /** The side rail is on screen — its search box is what the row focuses. */
+  readonly canFindTerminal: boolean;
   newTab(): void;
   openFolderAsTab(): void;
+  findTerminal(): void;
   splitPane(dir: "row" | "col"): void;
   closePane(): void;
   newWindow(): void;
@@ -92,6 +97,14 @@ export function workspaceMenu(deps: WorkspaceMenuDeps): readonly MenuRow[] {
       shortcut: EXISTING_SHORTCUTS.openFolderAsTab,
       disabled: false,
       onSelect: () => deps.openFolderAsTab(),
+    },
+    {
+      kind: "item",
+      id: "find-terminal",
+      label: "Find terminal",
+      shortcut: EXISTING_SHORTCUTS.findTerminal,
+      disabled: !deps.canFindTerminal,
+      onSelect: () => deps.findTerminal(),
     },
     {
       kind: "item",
@@ -165,12 +178,22 @@ export function aboutRow(deps: HelpMenuDeps): MenuItemModel {
 }
 
 /** The chrome toggles the View menu owns, by settings field. */
-export type ViewToggleField = "sideRail" | "conversationsRail" | "statusBar";
+export type ViewToggleField =
+  | "sideRail"
+  | "conversationsRail"
+  | "bottomBar"
+  | "bottomBarAutoHide"
+  | "taskbar"
+  | "statusBar";
 
 export interface ViewMenuDeps {
   readonly sideRail: boolean;
   readonly conversationsRail: boolean;
   readonly statusBar: boolean;
+  /** The bottom bar is on screen (always or auto-hiding), not hidden. */
+  readonly bottomBar: boolean;
+  readonly bottomBarAutoHide: boolean;
+  readonly taskbar: boolean;
   toggle(field: ViewToggleField, next: boolean): void;
 }
 
@@ -199,6 +222,11 @@ export function viewMenu(deps: ViewMenuDeps): readonly MenuRow[] {
       "conversationsRail",
       deps.conversationsRail,
     ),
+    // The bar's own right-click menu can hide the whole bar, so the way back
+    // has to live somewhere that is still on screen: here.
+    toggleRow("bottom-bar", "Bottom bar", "bottomBar", deps.bottomBar),
+    toggleRow("bottom-bar-auto-hide", "Auto-hide bottom bar", "bottomBarAutoHide", deps.bottomBarAutoHide),
+    toggleRow("taskbar", "Taskbar", "taskbar", deps.taskbar),
     toggleRow("status-bar", "Status bar", "statusBar", deps.statusBar),
   ];
 }

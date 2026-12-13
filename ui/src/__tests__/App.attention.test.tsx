@@ -7,6 +7,7 @@ import type {
   WorkspaceSnapshot,
 } from "../workspace/WorkspaceController";
 import type { BootstrappedWorkspace } from "../workspace/bootstrapWorkspace";
+import { DEFAULT_UI_STATE, UiStateStore } from "../workspace/uiState";
 import { fixtureWorkspace } from "./fixtureWorkspace";
 
 const { requestUserAttention } = vi.hoisted(() => ({
@@ -85,7 +86,7 @@ function snapshot(tabs: readonly SidebarTabModel[]): WorkspaceSnapshot {
   };
 }
 
-function harness(initial: WorkspaceSnapshot) {
+function harness(initial: WorkspaceSnapshot, extra: Record<string, unknown> = {}) {
   let current = initial;
   const listeners = new Set<() => void>();
   const controller = {
@@ -139,6 +140,7 @@ function harness(initial: WorkspaceSnapshot) {
     workspace: fixtureWorkspace({
       controller,
       client: { close: vi.fn() },
+      ...extra,
     }),
     publish(next: WorkspaceSnapshot) {
       current = next;
@@ -203,10 +205,41 @@ describe("finished-work attention", () => {
     await act(async () => publish({ ...splitState }));
     expect(seen).toHaveBeenCalledWith("tab-1", [1]);
     expect(seen.mock.calls.every(([, ids]) => ids?.includes(2) === false)).toBe(true);
-    const restore = container.querySelector<HTMLButtonElement>('.split-minimized-shelf button')!;
+    // The window's taskbar lists it now; the in-tab shelf steps aside.
+    expect(container.querySelector('.split-minimized-shelf')).toBeNull();
+    const restore = container.querySelector<HTMLButtonElement>('[data-testid="taskbar-chip-2"]')!;
     expect(restore).not.toBeNull();
     await act(async () => restore.click());
     expect(seen).toHaveBeenLastCalledWith("tab-1", [1, 2]);
+  });
+
+  it("remembers a minimized pane across a restart and forgets it once restored", async () => {
+    const state = snapshot([tab("tab-1", "idle")]);
+    state.layout.tabs["tab-1"]!.split = {
+      kind: "split", dir: "row", sizes: [0.5, 0.5],
+      children: [{ kind: "pane", sessionId: 1 }, { kind: "pane", sessionId: 2 }],
+    };
+    const splitState = { ...state, paneStates: {
+      ...state.paneStates, 2: { status: "live" as const, exitCode: null },
+    } };
+    // Last run left pane 2 minimized.
+    const uiState = new UiStateStore({ initial: { ...DEFAULT_UI_STATE, minimizedPanes: [2] } });
+    const { workspace } = harness(splitState, { uiState });
+    const container = await mount(workspace);
+
+    const pane2 = container.querySelector<HTMLElement>('[data-session-id="2"]')!;
+    expect(pane2.style.visibility).toBe("hidden");
+    const restore = container.querySelector<HTMLButtonElement>('[data-testid="taskbar-chip-2"]')!;
+    expect(restore).not.toBeNull();
+
+    await act(async () => restore.click());
+
+    expect(pane2.style.visibility).not.toBe("hidden");
+    expect(uiState.getSnapshot().minimizedPanes).toBeUndefined();
+
+    const minimize = pane2.querySelector<HTMLButtonElement>('button[aria-label="Minimize pane"]')!;
+    await act(async () => minimize.click());
+    expect(uiState.getSnapshot().minimizedPanes).toEqual([2]);
   });
 
   it("flashes the taskbar when a pane finishes while the window is in the background", async () => {

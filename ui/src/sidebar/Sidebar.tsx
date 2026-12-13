@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   CSSProperties,
   KeyboardEvent,
@@ -50,10 +50,18 @@ import {
   type DragSource,
   type DropTarget,
 } from "./pointerDrag";
+import { RAIL_SEARCH_EVENT, RailSearchBox } from "./RailSearchBox";
+import { searchRail, type RailSearchTarget } from "./railSearch";
 import "./Sidebar.css";
 
 export interface SidebarActions {
   activateTab(tabId: string): void;
+  /**
+   * Activate a tab AND put the keyboard in one pane of it — the rail search's
+   * jump. No `sessionId` = the pane the tab last had focus in. Absent falls
+   * back to `activateTab`, so callers that predate it lose only the pane.
+   */
+  focusPane?(tabId: string, sessionId?: number): void;
   renameTab(tabId: string, title: string | null): void;
   recolorTab(tabId: string, color: PaletteId): void;
   /** How strongly the tab's colour washes its row: off | subtle | strong. */
@@ -423,9 +431,131 @@ export function Sidebar({
   /// The dwell outlives the render that started it, so the guards it has to
   /// re-check on firing are read through refs rather than closed over.
   const renameTargetRef = useRef<RenameTarget | null>(null);
+  /// Rail search: the typed query, and which hit ↑/↓ have walked to.
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchCursor, setSearchCursor] = useState(0);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  /// Set when a focus request arrives while the box is not on screen (the
+  /// Conversations mode is up); the box takes the keyboard once it mounts.
+  const searchFocusPendingRef = useRef(false);
+
+  /// Null while the box is empty — the rail then draws exactly as it always
+  /// has. Recomputed per snapshot: pane names change without the layout doing
+  /// so, and a rail is tens of rows, not thousands.
+  const search = useMemo(
+    () => searchRail(snapshot.rootItems, searchQuery, paneTitles),
+    [snapshot, searchQuery, paneTitles],
+  );
+  const displayedItems = search?.items ?? snapshot.rootItems;
+  const searchTargets = search?.targets ?? [];
+  const cursorTarget: RailSearchTarget | null = searchTargets.length > 0
+    ? searchTargets[Math.min(searchCursor, searchTargets.length - 1)]!
+    : null;
+  const isCursor = (tabId: string, sessionId: number | null) =>
+    cursorTarget !== null &&
+    cursorTarget.tabId === tabId &&
+    cursorTarget.sessionId === sessionId;
+
+  const changeSearchQuery = (query: string) => {
+    setSearchQuery(query);
+    setSearchCursor(0);
+  };
+
+  /// Every way out of a hit — Enter, a click on a pane line, a click on a row
+  /// — lands here: go there, and give the rail back whole.
+  const jumpTo = (target: RailSearchTarget) => {
+    changeSearchQuery("");
+    if (actions.focusPane) {
+      actions.focusPane(target.tabId, target.sessionId ?? undefined);
+    } else {
+      actions.activateTab(target.tabId);
+    }
+  };
+
+  const moveSearchCursor = (step: 1 | -1) => {
+    const count = searchTargets.length;
+    if (count === 0) {
+      return;
+    }
+    const from = Math.min(searchCursor, count - 1);
+    setSearchCursor((from + step + count) % count);
+  };
+
+  /// Two-step Esc: the first empties the box, the second hands the keyboard
+  /// back to the terminal it came from.
+  const escapeSearch = () => {
+    if (searchQuery !== "") {
+      changeSearchQuery("");
+    } else if (snapshot.activeTabId && actions.focusPane) {
+      actions.focusPane(snapshot.activeTabId);
+    } else {
+      searchInputRef.current?.blur();
+    }
+  };
+
+  /// Ctrl+Shift+F — and the menubar's RAIL_SEARCH_EVENT — put the keyboard in
+  /// the search box from anywhere, a terminal included (its own find bar keeps
+  /// Ctrl+F). Capture phase, so xterm never sees the key.
+  useEffect(() => {
+    const focusSearch = () => {
+      if (mode !== "terminals") {
+        searchFocusPendingRef.current = true;
+        setMode("terminals");
+        return;
+      }
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    };
+    const handleKey = (event: globalThis.KeyboardEvent) => {
+      if (
+        !event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey ||
+        event.key.toLowerCase() !== "f"
+      ) {
+        return;
+      }
+      // A dialog or an open editor keeps its keys: pulling focus out of a
+      // rename would blur-commit it half-typed.
+      const active = document.activeElement;
+      if (
+        active instanceof HTMLElement &&
+        (active.closest("[role='dialog'], [data-esc-guard]") ||
+          (active !== searchInputRef.current && isEditableElement(active)))
+      ) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      focusSearch();
+    };
+    window.addEventListener("keydown", handleKey, true);
+    window.addEventListener(RAIL_SEARCH_EVENT, focusSearch);
+    return () => {
+      window.removeEventListener("keydown", handleKey, true);
+      window.removeEventListener(RAIL_SEARCH_EVENT, focusSearch);
+    };
+  }, [mode]);
+
+  useLayoutEffect(() => {
+    if (mode === "terminals" && searchFocusPendingRef.current) {
+      searchFocusPendingRef.current = false;
+      searchInputRef.current?.focus();
+    }
+  }, [mode]);
+
+  /// The highlighted hit stays on screen as ↑/↓ walk a long result.
+  useEffect(() => {
+    if (!cursorTarget) {
+      return;
+    }
+    const selector = cursorTarget.sessionId === null
+      ? `[data-tab-id='${cursorTarget.tabId}']`
+      : `[data-search-pane-of='${cursorTarget.tabId}'][data-session-id='${cursorTarget.sessionId}']`;
+    asideRef.current?.querySelector<HTMLElement>(selector)?.scrollIntoView?.({ block: "nearest" });
+  }, [cursorTarget?.tabId, cursorTarget?.sessionId]);
 
   /// Rendered top-to-bottom order of the rows a user can actually reach:
   /// a collapsed group hides its whole subtree, not just its own tabs.
+  /// During a search that is the filtered tree, whose groups are all open.
   const visibleTabs = useMemo(() => {
     const out: SidebarTabModel[] = [];
     const walk = (items: readonly SidebarItemModel[]): void => {
@@ -437,9 +567,9 @@ export function Sidebar({
         }
       }
     };
-    walk(snapshot.rootItems);
+    walk(displayedItems);
     return out;
-  }, [snapshot.rootItems]);
+  }, [displayedItems]);
   const visibleTabIds = useMemo(() => visibleTabs.map((tab) => tab.id), [visibleTabs]);
 
   useLayoutEffect(() => {
@@ -702,6 +832,9 @@ export function Sidebar({
     if (
       event.button !== 0 ||
       !event.isPrimary ||
+      // A filtered rail is not the real order: a drop index read off it would
+      // land the row somewhere the user never saw.
+      search !== null ||
       (event.target instanceof HTMLElement &&
         event.target.closest("button, input, [role='menuitem']"))
     ) {
@@ -1002,7 +1135,11 @@ export function Sidebar({
     const glyph = pluginGlyph(tab);
     const ended = tab.status === "dead" || tab.status === "missing";
     const renaming = renameTarget?.kind === "tab" && renameTarget.id === tab.id;
-    return (
+    /// During a search a row is either a hit itself, or only the home of a
+    /// pane that is — drawn quieter, so the eye goes to the pane line.
+    const searchHit = search?.tabHits.has(tab.id) ?? false;
+    const paneHits = search?.paneHits.get(tab.id) ?? [];
+    const row = (
       <div
         key={tab.id}
         aria-level={depth}
@@ -1017,6 +1154,8 @@ export function Sidebar({
           ended ? "sidebar-tab--ended" : "",
           tab.status === "attach_error" ? "sidebar-tab--error" : "",
           tab.fill === "off" ? "" : `sidebar-tab--fill-${tab.fill}`,
+          search && !searchHit ? "sidebar-tab--search-context" : "",
+          search && isCursor(tab.id, null) ? "sidebar-tab--search-cursor" : "",
         ].filter(Boolean).join(" ")}
         /// The stripe is solid and never blended, so it reads at full strength
         /// against any group wash behind it.
@@ -1065,6 +1204,12 @@ export function Sidebar({
             return;
           }
           if (!(event.target as HTMLElement).closest("button, input, textarea, select, [contenteditable]")) {
+            // A plain click on a search result is a jump, like Enter;
+            // Shift/Ctrl keep building a selection as they always do.
+            if (search && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+              jumpTo({ tabId: tab.id, sessionId: null });
+              return;
+            }
             selectTab(event, tab.id);
           }
         }}
@@ -1134,6 +1279,36 @@ export function Sidebar({
         </button>
       </div>
     );
+    if (paneHits.length === 0) {
+      return row;
+    }
+    /// One line per matching pane of a split, under the tab that holds it.
+    /// No `data-tab-id`: that attribute means "a tab row" to the drag, focus
+    /// and hover code, and a pane line is none of those.
+    return (
+      <Fragment key={tab.id}>
+        {row}
+        {paneHits.map((pane) => (
+          <button
+            key={pane.sessionId}
+            type="button"
+            className={[
+              "sidebar-search-pane",
+              isCursor(tab.id, pane.sessionId) ? "sidebar-search-pane--cursor" : "",
+            ].filter(Boolean).join(" ")}
+            style={{ "--tab-color": resolveTabColor(theme, tab.color) } as CSSProperties}
+            data-search-pane-of={tab.id}
+            data-session-id={pane.sessionId}
+            aria-label={`Go to ${pane.name} in ${tab.title}`}
+            tabIndex={-1}
+            onClick={() => jumpTo({ tabId: tab.id, sessionId: pane.sessionId })}
+          >
+            <span className="sidebar-search-pane__mark" aria-hidden="true">↳</span>
+            <span className="sidebar-search-pane__name">{pane.name}</span>
+          </button>
+        ))}
+      </Fragment>
+    );
   };
 
   const renderItems = (items: readonly SidebarItemModel[], depth: number) =>
@@ -1193,6 +1368,9 @@ export function Sidebar({
             className="sidebar-group__toggle"
             aria-label={`${group.collapsed ? "Expand" : "Collapse"} ${group.name}`}
             aria-expanded={!group.collapsed}
+            /// A search shows every group open without touching its saved
+            /// state; a toggle here would flip that state invisibly.
+            disabled={search !== null}
             onClick={() => actions.toggleGroup(group.id)}
           >
             <span className="sidebar-group__chevron" aria-hidden="true">›</span>
@@ -2022,9 +2200,21 @@ export function Sidebar({
         />
       ) : (
       <>
+      <RailSearchBox
+        query={searchQuery}
+        inputRef={searchInputRef}
+        onQueryChange={changeSearchQuery}
+        onMove={moveSearchCursor}
+        onSubmit={() => {
+          if (cursorTarget) jumpTo(cursorTarget);
+        }}
+        onEscape={escapeSearch}
+      />
       <div className="sidebar__scroll" onDoubleClick={onRailDoubleClick}>
-        {savedSection}
-        {hostsSection}
+        {/* Saved and Hosts are not terminals: a search hides them rather than
+            pushing its results below two sections that cannot match. */}
+        {search ? null : savedSection}
+        {search ? null : hostsSection}
         <div
           className="sidebar__root"
           role="tablist"
@@ -2033,11 +2223,18 @@ export function Sidebar({
           data-drop-kind="tab-container"
           data-drop-group-id=""
           data-drop-index={snapshot.rootItems.length}
-          data-empty={snapshot.rootItems.length === 0 ? "true" : undefined}
+          data-empty={displayedItems.length === 0 ? "true" : undefined}
           onDoubleClick={onRailDoubleClick}
         >
-          {renderItems(snapshot.rootItems, 1)}
+          {renderItems(displayedItems, 1)}
         </div>
+        {search ? (
+          <p className="sidebar-search-status" data-testid="rail-search-status" aria-live="polite">
+            {searchTargets.length === 0
+              ? `No terminals match “${searchQuery.trim()}”`
+              : `${searchTargets.length} ${searchTargets.length === 1 ? "match" : "matches"} · Esc to clear`}
+          </p>
+        ) : null}
       </div>
       {creatingGroup ? (
         <div className="sidebar-new-group">

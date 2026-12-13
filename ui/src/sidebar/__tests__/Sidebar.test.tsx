@@ -571,7 +571,8 @@ describe("Sidebar tab selection", () => {
     await act(async () => row("tab-5").dispatchEvent(new MouseEvent("dblclick", {
       bubbles: true, [modifier]: true,
     })));
-    expect(container.querySelector("input")).toBeNull();
+    // The rail search box is always there; the rename editor lives in the list.
+    expect(container.querySelector(".sidebar__root input")).toBeNull();
     expect(sidebarActions.moveItem).not.toHaveBeenCalled();
     expect(selected()).toContain("tab-5");
   });

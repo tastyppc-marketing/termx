@@ -89,6 +89,7 @@ import {
   type SidebarPlugin,
   type SidebarSaved,
 } from "./sidebar/Sidebar";
+import { RAIL_SEARCH_EVENT } from "./sidebar/RailSearchBox";
 import { SplitLayout, type SplitLayoutActions } from "./split/SplitLayout";
 import {
   findContainer,
@@ -103,7 +104,7 @@ import {
   viewerLayoutDirection,
   type ViewerGeometry,
 } from "./viewer/viewerState";
-import { StatusBar } from "./statusbar/StatusBar";
+import { BottomBar, type TaskbarChip } from "./statusbar/BottomBar";
 import { useFocusedPaneStatus } from "./statusbar/useFocusedPaneStatus";
 import { useUpdates } from "./updates/useUpdates";
 import { UpdateBanner } from "./updates/UpdateBanner";
@@ -133,6 +134,7 @@ import {
   UiStateStore,
   applyTrayConfigure,
   setHostsCollapsed,
+  setMinimizedPanes,
   setSidebarWidth,
   setViewerGeometry,
 } from "./workspace/uiState";
@@ -402,6 +404,13 @@ function ReadyWorkspace({ workspace }: { workspace: BootstrappedWorkspace }) {
   } | null>(null);
   // Focused pane per tab is ephemeral UI state (layout spec: never persisted).
   const [focusByTab, setFocusByTab] = useState<Record<string, number>>({});
+  // Each tab's minimized panes, as its SplitLayout reports them: the window's
+  // taskbar lists them, and ui state remembers them across a restart.
+  const [minimizedByTab, setMinimizedByTab] = useState<Record<string, readonly number[]>>({});
+  const minimizedByTabRef = useRef(minimizedByTab);
+  const reportedMinimizedRef = useRef(new Set<string>());
+  // Bumped when a pane is newly minimized, so an auto-hidden bar shows where it went.
+  const [taskbarPeek, setTaskbarPeek] = useState(0);
   // ...and it is App's alone, so the controller gets a PROVIDER over it. That
   // is what makes `openPlugin("split")` land beside the pane the user is in:
   // the controller's own `activeSessionId` is `firstSessionId(activeTab.split)`,
@@ -471,6 +480,37 @@ function ReadyWorkspace({ workspace }: { workspace: BootstrappedWorkspace }) {
     [snapshot.layout.tabs],
   );
   const visiblePanesByTab = useRef(new Map<string, readonly number[]>());
+  const layoutTabsRef = useRef(snapshot.layout.tabs);
+  layoutTabsRef.current = snapshot.layout.tabs;
+  const revealOnMinimizeRef = useRef(settings.bottomBarRevealOnMinimize);
+  revealOnMinimizeRef.current = settings.bottomBarRevealOnMinimize;
+  const reportMinimized = (tabId: string, ids: readonly number[]) => {
+    const was = minimizedByTabRef.current[tabId] ?? [];
+    const firstReport = !reportedMinimizedRef.current.has(tabId);
+    reportedMinimizedRef.current.add(tabId);
+    if (was.length === ids.length && was.every((id, index) => id === ids[index])) {
+      return;
+    }
+    minimizedByTabRef.current = { ...minimizedByTabRef.current, [tabId]: ids };
+    setMinimizedByTab(minimizedByTabRef.current);
+    // A tab's first report is last run's state coming back, not a fresh minimize.
+    if (!firstReport && revealOnMinimizeRef.current && ids.some((id) => !was.includes(id))) {
+      setTaskbarPeek((seq) => seq + 1);
+    }
+    const tabs = layoutTabsRef.current;
+    const tab = tabs[tabId];
+    const ownPanes = new Set(tab ? sessionIdsInSplit(tab.split) : []);
+    // Ids whose pane no longer exists anywhere are dropped on the way, so
+    // the remembered set never outgrows the layout.
+    const known = new Set(Object.values(tabs).flatMap((each) => sessionIdsInSplit(each.split)));
+    uiStateStore.update((current) =>
+      setMinimizedPanes(current, [
+        ...(current.minimizedPanes ?? []).filter(
+          (id) => !ownPanes.has(id) && (known.size === 0 || known.has(id)),
+        ),
+        ...ids,
+      ]));
+  };
 
   // ---- Attention delivery (spec: "tell me when it's done") ----
   // Looking at a tab (it is active AND the window has OS focus) delivers its
@@ -614,7 +654,7 @@ function ReadyWorkspace({ workspace }: { workspace: BootstrappedWorkspace }) {
     snapshot.paneStates[focusedSessionId] !== undefined;
   const paneStatus=useFocusedPaneStatus(controller,focusedSessionId,
     focusedSessionId !== null && focusedPaneLive ? controller.sessionPid?.(focusedSessionId) ?? null : null,
-    settings.statusBar);
+    settings.statusBar && settings.bottomBar !== "hidden");
   const updates=useUpdates({
     policy: settings.updatePolicy,
     snoozedVersion: uiSnapshot.updates?.snoozedVersion ?? null,
@@ -1508,10 +1548,14 @@ function ReadyWorkspace({ workspace }: { workspace: BootstrappedWorkspace }) {
     canClosePane: focusedPaneExists,
     canSaveSession:
       savedStore !== null && activeTabId !== null && focusedSessionId !== null,
+    canFindTerminal: settings.sideRail,
     newTab: () =>
       void controller.createTab({ groupId: activeGroupId, profile: null }),
     openFolderAsTab: () =>
       setFolderSearch({ groupId: activeGroupId, profile: null }),
+    // The rail owns its search box; the menu only asks for it, the same way
+    // Ctrl+Shift+F does.
+    findTerminal: () => window.dispatchEvent(new CustomEvent(RAIL_SEARCH_EVENT)),
     // Through the cached per-tab actions, so a menu split lands the focus ring
     // on the new pane exactly as the pane toolbar's split does.
     splitPane: (dir) => {
@@ -1558,6 +1602,39 @@ function ReadyWorkspace({ workspace }: { workspace: BootstrappedWorkspace }) {
   });
 
 
+  // The window's taskbar lists minimized panes whenever it can be on screen;
+  // otherwise each tab keeps its own shelf, so a minimized pane is never
+  // stranded with nowhere to restore it from.
+  const taskbarShown = settings.taskbar && settings.bottomBar !== "hidden";
+  const taskbarChips: TaskbarChip[] = (
+    settings.taskbarScope === "all" ? allTabs : allTabs.filter((tab) => tab.id === activeTabId)
+  ).flatMap((tab) => {
+    const ids = minimizedByTab[tab.id] ?? [];
+    if (ids.length === 0) return [];
+    const titles = controller.paneTitles(tab.id);
+    const activity = controller.paneActivity?.(tab.id);
+    return ids.map((sessionId) => {
+      const state = snapshot.paneStates[sessionId];
+      const label = state?.status === "plugin" && state.pluginId
+        ? pluginManifestFor(state.pluginId)?.name ?? state.pluginId
+        : titles[sessionId] || `Pane ${sessionId}`;
+      return {
+        tabId: tab.id,
+        sessionId,
+        label,
+        tabTitle: settings.taskbarScope === "all" ? tab.title : null,
+        activity: activity?.[sessionId],
+      };
+    });
+  });
+  // Focusing a minimized pane is what restores it: its layout reveals the pane
+  // the moment it becomes the tab's focused one, and then puts the caret in it.
+  const restoreFromTaskbar = (chip: TaskbarChip) => {
+    if (chip.tabId !== activeTabId) controller.activateTab(chip.tabId);
+    setFocusByTab((prev) =>
+      prev[chip.tabId] === chip.sessionId ? prev : { ...prev, [chip.tabId]: chip.sessionId });
+  };
+
   // Written field by field rather than through a computed key: a settings
   // patch built from a variable name is a patch TypeScript cannot check.
   const setChrome = (field: ViewToggleField, next: boolean) => {
@@ -1566,7 +1643,13 @@ function ReadyWorkspace({ workspace }: { workspace: BootstrappedWorkspace }) {
         ? { sideRail: next }
         : field === "conversationsRail"
           ? { conversationsRail: next }
-          : { statusBar: next },
+          : field === "bottomBar"
+            ? { bottomBar: next ? "always" : "hidden" }
+            : field === "bottomBarAutoHide"
+              ? { bottomBar: next ? "auto" : "always" }
+              : field === "taskbar"
+                ? { taskbar: next }
+                : { statusBar: next },
     );
   };
 
@@ -1580,6 +1663,9 @@ function ReadyWorkspace({ workspace }: { workspace: BootstrappedWorkspace }) {
         sideRail: settings.sideRail,
         conversationsRail: settings.conversationsRail,
         statusBar: settings.statusBar,
+        bottomBar: settings.bottomBar !== "hidden",
+        bottomBarAutoHide: settings.bottomBar === "auto",
+        taskbar: settings.taskbar,
         toggle: setChrome,
       }),
     },
@@ -1768,6 +1854,12 @@ function ReadyWorkspace({ workspace }: { workspace: BootstrappedWorkspace }) {
                     fontSize={settings.terminalFontSize}
                     onFontSizeWheel={adjustTerminalFontSize}
                     {...(openHistory ? { onLoadEarlier: openHistory } : {})}
+                    // Read once, when the tab's layout mounts.
+                    initialMinimized={uiSnapshot.minimizedPanes ?? []}
+                    onMinimizedChange={(ids) => reportMinimized(tab.id, ids)}
+                    // With the window's taskbar showing, the in-tab shelf
+                    // would list the same panes twice.
+                    minimizedShelf={!taskbarShown}
                   />
                 </div>
               ))
@@ -1953,49 +2045,54 @@ function ReadyWorkspace({ workspace }: { workspace: BootstrappedWorkspace }) {
           />
         ) : null}
       </div>
-      {settings.statusBar ? (
-        <StatusBar
-          model={paneStatus.model}
-          appVersion={updates.version}
-          update={updates.update}
-          onCheckUpdates={() => void updates.check()}
-          onOpenUpdate={installUpdate}
-          changingDirectory={changingDirectory}
-          directoryDisabledReason={directoryDisabledReason}
-          onChangeDirectory={() => {
-            if (focusedSessionId===null || changingDirectory) return;
+      <BottomBar
+        settings={settings}
+        onChange={(patch) => settingsStore.update(patch)}
+        onOpenSettings={() => {
+          setSettingsSection("bottomBar");
+          setSettingsOpen(true);
+        }}
+        chips={taskbarChips}
+        onRestore={restoreFromTaskbar}
+        peekSeq={taskbarPeek}
+        status={{
+          model: paneStatus.model,
+          appVersion: updates.version,
+          update: updates.update,
+          onCheckUpdates: () => void updates.check(),
+          onOpenUpdate: installUpdate,
+          changingDirectory,
+          directoryDisabledReason,
+          onChangeDirectory: () => {
+            if (focusedSessionId === null || changingDirectory) return;
             setChangingDirectory(true);
-            const target=focusedSessionId;
-            void controller.changeDirectory?.(target).then(accepted=>{
-              if(accepted && statusFocusedId.current===target) focusPaneContents(target);
-            }).finally(()=>setChangingDirectory(false));
-          }}
-          cwd={
+            const target = focusedSessionId;
+            void controller.changeDirectory?.(target).then((accepted) => {
+              if (accepted && statusFocusedId.current === target) focusPaneContents(target);
+            }).finally(() => setChangingDirectory(false));
+          },
+          cwd:
             focusedSessionId !== null
               ? controller.sessionCwd?.(focusedSessionId) ?? null
-              : null
-          }
-          profile={
+              : null,
+          profile:
             focusedSessionId !== null
               ? controller.sessionProfile?.(focusedSessionId) ?? null
-              : null
-          }
-          sshHost={
+              : null,
+          sshHost:
             focusedSessionId !== null
               ? controller.sshPaneInfo?.(focusedSessionId)?.host ?? null
-              : null
-          }
+              : null,
           // The path is the shortest route to the folder itself. A remote pane's
           // cwd lives on the far side of an ssh hop, so there is nothing here to
           // open — the bar keeps it as plain text in that case.
-          onOpenCwd={
+          onOpenCwd:
             focusedSessionId !== null &&
             !controller.sshPaneInfo?.(focusedSessionId)
-              ? (folder) => void tauriOpenFolder(folder)
-              : undefined
-          }
-        />
-      ) : null}
+              ? (folder: string) => void tauriOpenFolder(folder)
+              : undefined,
+        }}
+      />
     </>
   );
 }

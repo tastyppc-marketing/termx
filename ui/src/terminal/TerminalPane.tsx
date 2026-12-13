@@ -67,6 +67,12 @@ export interface TerminalPresentation {
    * so existing presentations and fakes stay valid.
    */
   setFontSize?(size: number): void;
+  /**
+   * Redraw every row from the buffer. Run when a pane comes back on screen:
+   * rows drawn while it was being hidden can be wrong (see the observer in
+   * TerminalPane). Optional so existing fakes stay valid.
+   */
+  repaint?(): void;
   findNext(query: string): boolean;
   findPrevious(query: string): boolean;
   focus(): void;
@@ -430,13 +436,25 @@ export function TerminalPane(props: TerminalPaneProps) {
         stopJumpListener = () =>
           window.removeEventListener("termx:jump-last-input", onJumpToLastInput);
         const activeBinding = binding;
+        // xterm's DOM renderer stops drawing a hidden terminal only once its
+        // IntersectionObserver reports it, a frame AFTER the tab went
+        // display:none. A frame drawn in between measures every glyph as 0px
+        // wide and spaces each one a whole cell apart, and xterm only redraws
+        // those rows when something new is written to them. An idle agent's
+        // screen therefore came back scattered or blank until a selection or a
+        // window resize redrew it (Michael, 2026-10-26). Redraw on the way back.
+        let laidOut = hasLayout(element);
         stopObserving = dependencies.observeResize(element, () => {
-          if (sizedToRecord && !replayFinished) {
+          const shown = !laidOut && hasLayout(element);
+          laidOut = hasLayout(element);
+          if (!sizedToRecord || replayFinished) {
             // Never retarget the grid mid-replay; the post-replay fit reads
             // the container's final size anyway.
-            return;
+            activeBinding.fitAndResize();
           }
-          activeBinding.fitAndResize();
+          if (shown) {
+            presentation.repaint?.();
+          }
         });
         await activeBinding.start();
         if (cancelled) {
@@ -776,6 +794,7 @@ function createPresentation(
     setFontSize: (size) => {
       terminal.options.fontSize = size;
     },
+    repaint: () => terminal.refresh(0, terminal.rows - 1),
     findNext: (query) => search.findNext(query, searchOptions()),
     findPrevious: (query) => search.findPrevious(query, searchOptions()),
     focus: () => terminal.focus(),

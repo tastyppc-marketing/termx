@@ -717,6 +717,55 @@ describe("hasLayout", () => {
   });
 });
 
+describe("coming back on screen", () => {
+  it("redraws every row once when a hidden pane is laid out again, and not on plain resizes", async () => {
+    // Rows xterm drew while the tab was going display:none are measured at 0px
+    // per glyph and stay scattered until redrawn (Michael, 2026-10-26: "I have
+    // to resize the window for it to go back to normal").
+    const fixture = paneFixture();
+    const repaint = vi.fn();
+    const base = fixture.dependencies.createPresentation;
+    fixture.dependencies.createPresentation = vi.fn((element, onLink) => ({
+      ...base(element, onLink),
+      repaint,
+    }));
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+
+    await act(async () => {
+      root.render(<TerminalPane dependencies={fixture.dependencies} />);
+      await flushPromises();
+    });
+
+    const [element, onResize] = vi.mocked(fixture.dependencies.observeResize).mock.calls[0]!;
+    let width = 0;
+    let height = 0;
+    Object.defineProperty(element, "clientWidth", { configurable: true, get: () => width });
+    Object.defineProperty(element, "clientHeight", { configurable: true, get: () => height });
+
+    onResize();
+    expect(repaint).not.toHaveBeenCalled();
+
+    width = 800;
+    height = 400;
+    onResize();
+    expect(repaint).toHaveBeenCalledOnce();
+
+    width = 900;
+    onResize();
+    expect(repaint).toHaveBeenCalledOnce();
+
+    width = 0;
+    onResize();
+    width = 900;
+    onResize();
+    expect(repaint).toHaveBeenCalledTimes(2);
+
+    await act(async () => root.unmount());
+  });
+});
+
 describe("ctrl+scroll font zoom", () => {
   function wheel(options: { ctrlKey: boolean; deltaY: number }) {
     return new WheelEvent("wheel", { ...options, cancelable: true, bubbles: true });
