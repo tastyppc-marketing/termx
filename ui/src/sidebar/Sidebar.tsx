@@ -52,6 +52,7 @@ import {
 } from "./pointerDrag";
 import { RAIL_SEARCH_EVENT, RailSearchBox } from "./RailSearchBox";
 import { searchRail, type RailSearchTarget } from "./railSearch";
+import { inactiveRail } from "./railInactive";
 import "./Sidebar.css";
 
 export interface SidebarActions {
@@ -210,6 +211,13 @@ export interface SidebarHosts {
   onToggleCollapsed?(collapsed: boolean): void;
 }
 
+/** "Hide inactive" (hide-inactive design). Omitted = the feature is off: no button, nothing hidden. */
+export interface SidebarInactive {
+  /** True while tabs with no running terminal are hidden from the rail. */
+  hidden: boolean;
+  onToggle(hidden: boolean): void;
+}
+
 export interface SidebarProps {
   snapshot: WorkspaceSnapshot;
   actions: SidebarActions;
@@ -291,10 +299,15 @@ export interface SidebarProps {
    * and its options menu stay native (they carry busy state a chip cannot).
    */
   footerTray?: ReactNode;
+  /** The "Hide inactive" button over the terminals, and whether it is on. */
+  inactive?: SidebarInactive;
 }
 
 /** Tooltip on the creation controls while the host connection is down. */
 const WAITING_FOR_HOST = "Waiting for host…";
+
+/** The hidden-id sets while nothing is hidden: one shared identity, so memos keyed on them hold still. */
+const NOTHING_HIDDEN: ReadonlySet<string> = new Set();
 
 /** Is the pointer heading into the open pane preview rather than away from it? */
 function enteringPaneFlyout(target: EventTarget | null): boolean {
@@ -383,6 +396,7 @@ export function Sidebar({
   sleeping,
   footerTray,
   hostConnected = true,
+  inactive,
 }: SidebarProps) {
   const theme = themeById(useThemeId());
   const [mode, setMode] = useState<SidebarMode>("terminals");
@@ -447,6 +461,18 @@ export function Sidebar({
     [snapshot, searchQuery, paneTitles],
   );
   const displayedItems = search?.items ?? snapshot.rootItems;
+  /// Always worked out, hidden or not: its size is the number on the button.
+  const inactiveView = useMemo(
+    () => inactiveRail(snapshot.rootItems, snapshot.activeTabId),
+    [snapshot.rootItems, snapshot.activeTabId],
+  );
+  /// A running search shows what it found, hidden rows included: searching is
+  /// how one hidden terminal is pulled back without showing them all.
+  const hidingInactive = inactive?.hidden === true && search === null;
+  const hiddenTabIds = hidingInactive ? inactiveView.hiddenTabIds : NOTHING_HIDDEN;
+  const hiddenGroupIds = hidingInactive ? inactiveView.hiddenGroupIds : NOTHING_HIDDEN;
+  const isHiddenItem = (item: SidebarItemModel) =>
+    item.kind === "tab" ? hiddenTabIds.has(item.tab.id) : hiddenGroupIds.has(item.group.id);
   const searchTargets = search?.targets ?? [];
   const cursorTarget: RailSearchTarget | null = searchTargets.length > 0
     ? searchTargets[Math.min(searchCursor, searchTargets.length - 1)]!
@@ -556,20 +582,23 @@ export function Sidebar({
   /// Rendered top-to-bottom order of the rows a user can actually reach:
   /// a collapsed group hides its whole subtree, not just its own tabs.
   /// During a search that is the filtered tree, whose groups are all open.
+  /// Rows "Hide inactive" leaves out are not reachable either.
   const visibleTabs = useMemo(() => {
     const out: SidebarTabModel[] = [];
     const walk = (items: readonly SidebarItemModel[]): void => {
       for (const item of items) {
         if (item.kind === "tab") {
-          out.push(item.tab);
-        } else if (!item.group.collapsed) {
+          if (!hiddenTabIds.has(item.tab.id)) {
+            out.push(item.tab);
+          }
+        } else if (!item.group.collapsed && !hiddenGroupIds.has(item.group.id)) {
           walk(item.group.items);
         }
       }
     };
     walk(displayedItems);
     return out;
-  }, [displayedItems]);
+  }, [displayedItems, hiddenTabIds, hiddenGroupIds]);
   const visibleTabIds = useMemo(() => visibleTabs.map((tab) => tab.id), [visibleTabs]);
 
   useLayoutEffect(() => {
@@ -1311,9 +1340,14 @@ export function Sidebar({
     );
   };
 
+  /// A hidden row is skipped HERE rather than filtered out beforehand: every
+  /// drawn row keeps its index in the ORIGINAL items, the position drag and
+  /// drop reads back off the DOM, so reordering still works while rows hide.
   const renderItems = (items: readonly SidebarItemModel[], depth: number) =>
     items.map((item, index) =>
-      item.kind === "tab"
+      isHiddenItem(item)
+        ? null
+        : item.kind === "tab"
         ? renderTab(item.tab, index, depth)
         : renderGroup(item.group, index, depth)
     );
@@ -1409,7 +1443,9 @@ export function Sidebar({
               />
             ) : group.name}
           </span>
-          <span className="sidebar-group__count">{group.items.length}</span>
+          <span className="sidebar-group__count">
+            {group.items.filter((item) => !isHiddenItem(item)).length}
+          </span>
         </div>
         {!group.collapsed ? (
           <div
@@ -1425,6 +1461,38 @@ export function Sidebar({
           </div>
         ) : null}
       </section>
+    );
+  };
+
+  /// "Hide inactive (N)" / "Show inactive (N)". The rail only asks; the owner
+  /// stores the choice and hands it back through the prop.
+  const inactiveToggle = (control: SidebarInactive) => {
+    const count = inactiveView.hiddenTabIds.size;
+    const verb = control.hidden ? "Show" : "Hide";
+    const label = count > 0 ? `${verb} inactive (${count})` : `${verb} inactive`;
+    const title = search !== null
+      ? "Search looks through every terminal, hidden ones included"
+      : count === 0 && !control.hidden
+      ? "No inactive terminals"
+      : control.hidden
+      ? "Show the terminals that are not running"
+      : "Hide the terminals that are not running";
+    return (
+      <div className="rail-inactive">
+        <button
+          type="button"
+          className="rail-inactive__toggle"
+          data-testid="rail-inactive-toggle"
+          aria-pressed={control.hidden}
+          /// With hiding on it stays clickable at a count of 0, or a stored
+          /// "on" could never be switched off until some terminal exits.
+          disabled={search !== null || (count === 0 && !control.hidden)}
+          title={title}
+          onClick={() => control.onToggle(!control.hidden)}
+        >
+          {label}
+        </button>
+      </div>
     );
   };
 
@@ -2200,6 +2268,7 @@ export function Sidebar({
         />
       ) : (
       <>
+      {inactive ? inactiveToggle(inactive) : null}
       <RailSearchBox
         query={searchQuery}
         inputRef={searchInputRef}
@@ -2223,7 +2292,7 @@ export function Sidebar({
           data-drop-kind="tab-container"
           data-drop-group-id=""
           data-drop-index={snapshot.rootItems.length}
-          data-empty={displayedItems.length === 0 ? "true" : undefined}
+          data-empty={displayedItems.every(isHiddenItem) ? "true" : undefined}
           onDoubleClick={onRailDoubleClick}
         >
           {renderItems(displayedItems, 1)}

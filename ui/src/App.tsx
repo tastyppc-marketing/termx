@@ -86,6 +86,7 @@ import {
   Sidebar,
   type SidebarConversations,
   type SidebarHosts,
+  type SidebarInactive,
   type SidebarPlugin,
   type SidebarSaved,
 } from "./sidebar/Sidebar";
@@ -133,6 +134,7 @@ import {
   DEFAULT_SIDEBAR_WIDTH,
   UiStateStore,
   applyTrayConfigure,
+  setHideInactiveTabs,
   setHostsCollapsed,
   setMinimizedPanes,
   setSidebarWidth,
@@ -1202,6 +1204,13 @@ function ReadyWorkspace({ workspace }: { workspace: BootstrappedWorkspace }) {
     uiStateStore,
   ]);
 
+  // "Hide inactive" in the rail: a view filter, remembered like the Hosts fold.
+  const sidebarInactive = useMemo<SidebarInactive>(() => ({
+    hidden: uiSnapshot.hideInactiveTabs === true,
+    onToggle: (hidden: boolean) =>
+      uiStateStore.update((current) => setHideInactiveTabs(current, hidden)),
+  }), [uiSnapshot.hideInactiveTabs, uiStateStore]);
+
   // Installed plugins (plugin spec §2). The registry answers which plugins
   // exist and whether they are switched on; the manifest supplies the name and
   // glyph every surface shows. Bootstrap always builds this store — a fallback
@@ -1775,6 +1784,7 @@ function ReadyWorkspace({ workspace }: { workspace: BootstrappedWorkspace }) {
             {...(sidebarConversations ? { conversations: sidebarConversations } : {})}
             {...(sidebarSaved ? { saved: sidebarSaved } : {})}
             {...(sidebarHosts ? { hosts: sidebarHosts } : {})}
+            inactive={sidebarInactive}
             plugins={sidebarPlugins}
             width={uiSnapshot.sidebarWidth ?? DEFAULT_SIDEBAR_WIDTH}
             onResize={(width) =>

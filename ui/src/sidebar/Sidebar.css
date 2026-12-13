@@ -1133,6 +1133,48 @@
   background: color-mix(in srgb, var(--fg) 8%, transparent);
 }
 
+/* "Hide inactive": the pressed state mirrors the active Terminals /
+   Conversations switch, so a filter that is on reads as on at a glance. */
+.rail-inactive {
+  display: flex;
+  flex: 0 0 auto;
+  margin: 6px 8px 0;
+}
+
+.rail-inactive__toggle {
+  min-height: 24px;
+  flex: 1 1 auto;
+  padding: 0 8px;
+  color: var(--sidebar-muted);
+  background: transparent;
+  /* Outlined even when off: without an edge it reads as a caption, not as
+     something to press. */
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-align: left;
+}
+
+.rail-inactive__toggle:hover:not(:disabled) {
+  color: var(--sidebar-text);
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+}
+
+.rail-inactive__toggle[aria-pressed="true"] {
+  color: var(--sidebar-text);
+  background: var(--sidebar-raised);
+  border-color: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.rail-inactive__toggle:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* A row shown only as the home of a matching pane: quieter, so the eye goes
    to the pane line under it. */
 .sidebar-tab--search-context {

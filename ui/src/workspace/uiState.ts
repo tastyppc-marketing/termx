@@ -111,6 +111,8 @@ export interface UiStateV1 {
    * `false`.
    */
   readonly hostsCollapsed?: boolean;
+  /** Side rail "Hide inactive": tabs with no running terminal are hidden. Only `true` is ever stored, like `hostsCollapsed`. */
+  readonly hideInactiveTabs?: boolean;
   /**
    * What the updater remembers across launches. Absent — or unparseable —
    * means nothing is snoozed and no host restart is owed, which is the state
@@ -394,6 +396,11 @@ function parseHostsCollapsed(value: unknown): boolean | undefined {
   return value === true ? true : undefined;
 }
 
+/** Same rule as `parseHostsCollapsed`: a stored `false` is the default written longhand. */
+function parseHideInactiveTabs(value: unknown): boolean | undefined {
+  return value === true ? true : undefined;
+}
+
 const MAX_SNOOZED_VERSION_LENGTH = 32;
 
 /**
@@ -483,6 +490,25 @@ export function setHostsCollapsed(
     return state;
   }
   return { ...state, hostsCollapsed: true };
+}
+
+/**
+ * Hide the rail's inactive tabs, or show them again. Same-ref when nothing
+ * changed; turning it off DELETES the field, exactly like `setHostsCollapsed`.
+ */
+export function setHideInactiveTabs(state: UiStateV1, hide: boolean): UiStateV1 {
+  if (!hide) {
+    if (state.hideInactiveTabs === undefined) {
+      return state;
+    }
+    const next: { -readonly [K in keyof UiStateV1]: UiStateV1[K] } = { ...state };
+    delete next.hideInactiveTabs;
+    return next;
+  }
+  if (state.hideInactiveTabs === true) {
+    return state;
+  }
+  return { ...state, hideInactiveTabs: true };
 }
 
 /**
@@ -686,6 +712,7 @@ export function parseUiState(text: string | null): UiStateV1 {
   const sshPanes = parseSshPanes(record.sshPanes);
   const slashCommands = parseSlashCommands(record.slashCommands);
   const hostsCollapsed = parseHostsCollapsed(record.hostsCollapsed);
+  const hideInactiveTabs = parseHideInactiveTabs(record.hideInactiveTabs);
   const updates = parseUpdates(record.updates);
   const minimizedPanes = parseMinimizedPanes(record.minimizedPanes);
   return {
@@ -701,6 +728,7 @@ export function parseUiState(text: string | null): UiStateV1 {
     ...(sshPanes ? { sshPanes } : {}),
     ...(slashCommands ? { slashCommands } : {}),
     ...(hostsCollapsed ? { hostsCollapsed } : {}),
+    ...(hideInactiveTabs ? { hideInactiveTabs } : {}),
     ...(updates ? { updates } : {}),
     ...(minimizedPanes ? { minimizedPanes } : {}),
   };
